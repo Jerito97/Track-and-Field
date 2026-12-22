@@ -9,7 +9,7 @@ import {newEvent,startPlay} from '../game/core.js';
 import {hamPause} from '../game/hammer.js';
 import {shotPause} from '../game/shot.js';
 import {discusPause} from '../game/discus.js';
-import {startDemo} from '../game/demo.js';
+import {endDemo,startDemo} from '../game/demo.js';
 import {startLap} from '../game/lap.js';
 import {startPodium} from '../game/podium.js';
 import {bestOf,fmt,pts,sortRows} from '../game/scoring.js';
@@ -371,7 +371,7 @@ OV.addEventListener('click',e=>{
   else if(a==='scroll'){ const row=OV.querySelector('.m-evs'); row.scrollBy({left:+b.dataset.d*row.clientWidth*.8,behavior:'smooth'}); }
   else if(a==='sel') selectEvent(+b.dataset.i);
   else if(a==='cat') selectCat(b.dataset.c);
-  else if(a==='demo'){ const i=menuSel; buildAthletes(true); newEvent(i); startPlay(); startDemo(()=>showEvents()); }  // the tutorial: it plays itself, then back here
+  else if(a==='demo'){ const i=menuSel; G.mode='single'; buildAthletes(true); newEvent(i); startPlay(); startDemo(()=>showEvents()); }  // the tutorial: it plays itself, then back here
   else if(a==='go'){ G.mode='single'; G.evIdx=menuSel; buildAthletes(); newEvent(G.evIdx); startPlay(); }
   else if(a==='events') showEvents();
   else if(a==='tours'){ if(player().token) showOnline(); else showAccount('protect'); }  // tournaments: only with friends now
@@ -384,14 +384,14 @@ OV.addEventListener('click',e=>{
   else if(a==='dquit') decaQuit(b);
   else if(a==='sclassic') showSurvival('classic');
   else if(a==='smodern') showSurvival('modern');
-  else if(a==='sstart') startSurvival();
+  else if(a==='sstart') startSurvival(b);
   else if(a==='sresume') resumeSurvival();
   else if(a==='splay') playSurv();
   else if(a==='snext') survNext();
   else if(a==='squit') survQuit(b);
   else if(a==='play'){ newEvent(G.evIdx); startPlay(); }
   else if(a==='resume'){ hideOv(); setScreen('play'); }
-  else if(a==='quit'){ if(G.mode==='online') leaveOnline(); else if(G.mode==='daily') leaveDaily(); else if(G.mode==='deca') leaveDeca(); else showMenu(); }
+  else if(a==='quit'){ if(S&&S.demo) endDemo(); else if(G.mode==='online') leaveOnline(); else if(G.mode==='daily') leaveDaily(); else if(G.mode==='deca') leaveDeca(); else showMenu(); }
   else if(a==='menu') showMenu();
   else if(a==='sound'){ const on=toggleSound(); if(b.classList.contains('m-snd')){ b.innerHTML=ICON.snd(on); b.setAttribute('aria-label','Sonido '+(on?'activado':'apagado')); } else b.textContent='Sonido: '+(on?'activado':'apagado'); }
   else if(a==='nextround'){ S.round++; startPlay(); }

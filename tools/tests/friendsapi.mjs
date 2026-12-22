@@ -9,7 +9,7 @@ const q=(s,p)=>globalThis.__pg.query(s,p);
 // an old group (Ana, Beto, Caro) from before friends
 await q("insert into groups(id,name,owner_id) values('g1','Los pibes',$1)",[A.player.id]);
 await q("insert into group_members(group_id,player_id) values('g1',$1),('g1',$2),('g1',$3)",[A.player.id,B.player.id,C.player.id]);
-await q("delete from migrations where id='groups-to-friends-1'");
+await q("delete from migrations where id='groups-to-friends-1' or id like 'setup-%'");
 const call2=await mk('?again');
 const fr=async u=>(await call2({action:'friends',token:u.token})).friends.map(f=>f.name).sort().join(',');
 ok(await fr(A)==='Beto,Caro'&&await fr(B)==='Ana,Caro'&&await fr(D)==='','el grupo viejo pasó a amigos (Ana: Beto, Caro; Dani: nadie)');
@@ -24,7 +24,7 @@ ok(!(await lists(E)).incoming.length&&!(await fr(E)),'Eli rechaza la de Beto');
 await call2({action:'fadd',player:C.player.id,token:E.token}); ok((await call2({action:'fadd',player:E.player.id,token:C.token})).status==='friends'||await fr(E)==='Caro','si los dos se mandan, quedan amigos');
 await call2({action:'fdel',player:C.player.id,token:A.token}); ok(await fr(A)==='Beto,Dani'&&!(await fr(C)).includes('Ana'),'Ana quita a Caro (de las dos listas)');
 // a one-way friend from before requests: it turns into a request to them
-const F=await reg('Fede'); await q("insert into friends(player_id,friend_id) values($1,$2)",[A.player.id,F.player.id]); await q("delete from migrations where id='friends-mutual-1'");
+const F=await reg('Fede'); await q("insert into friends(player_id,friend_id) values($1,$2)",[A.player.id,F.player.id]); await q("delete from migrations where id='friends-mutual-1' or id like 'setup-%'");
 const call3=await mk('?again2'); await call3(null,{top:'100'});
 ok(!(await fr(A)).includes('Fede')&&(await call3({action:'friends',token:F.token})).incoming.map(f=>f.name).join()==='Ana','un amigo de un solo lado de antes pasa a ser una solicitud');
 // boards

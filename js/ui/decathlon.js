@@ -31,7 +31,7 @@ export function showDecathlon(){
   showOv(card('Todas las pruebas',`
     <div class="s-hero"><img src="assets/thumbs/events.webp" alt=""></div>
     <p class="small">Las ${N} pruebas seguidas, <b>una sola vez cada una</b>: suman los puntos de todas. Podés parar entre prueba y prueba y seguir después, pero si salís en el medio de una, esa cuenta como <b>nulo</b>.</p>
-    ${sv?`<div class="o-code s-resume"><div><span class="lbl">Partida guardada</span><b>${sv.pts} pts · ${sv.k}/${N}</b><small>Te toca ${esc(EVENTS[evIdx(DECA_ORDER[sv.k])]?.name||'')}</small></div><button class="btn" data-act="dresume" data-focus>Seguir</button></div>`:''}
+    ${sv?`<div class="o-code s-resume"><div><span class="lbl">Partida guardada</span><b>${sv.pts} pts · ${sv.k}/${N}</b><small>${sv.k>=N?'Jugaste todas: mirá cómo te fue':`Te toca ${esc(EVENTS[evIdx(DECA_ORDER[sv.k])]?.name||'')}`}</small></div><button class="btn" data-act="dresume" data-focus>${sv.k>=N?'Ver total':'Seguir'}</button></div>`:''}
     <div class="s-best"><span class="lbl">Tu mejor hexadecatlón</span><b>${b?`${b.pts} pts`:'—'}</b></div>
     <div class="btns"><button class="btn${sv?' alt':''}" data-act="dstart"${sv?'':' data-focus'}>${sv?'Nueva partida':'Jugar'}</button><button class="btn alt" data-act="board" data-i="${BOARD_I}">Récords</button><button class="btn alt" data-act="surv">Volver</button></div>`));
 }

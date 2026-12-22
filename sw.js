@@ -20,8 +20,15 @@ self.addEventListener('fetch',e=>{
   // fonts never change: the copy first
   if(FONTS.test(req.url)){ e.respondWith(caches.match(req).then(hit=>hit||fetch(req).then(r=>{ const c=r.clone(); caches.open(CACHE).then(k=>k.put(req,c)); return r; }))); return; }
   if(url.origin!==location.origin) return;
+  if(req.headers.has('range')){ e.respondWith(piece(req)); return; }
   e.respondWith(req.destination==='image'||url.pathname.includes('/assets/')?fromCache(req,e):fromNetwork(req,url));
 });
+// the song: iPhones ask for it in pieces and want a piece back, not the whole file (206)
+async function piece(req){
+  const hit=await (await caches.open(CACHE)).match(req.url), m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range')); if(!hit||!m) return fetch(req);
+  const all=await hit.blob(), a=+m[1], b=Math.min(m[2]?+m[2]:all.size-1,all.size-1); if(a>b) return fetch(req);
+  return new Response(all.slice(a,b+1),{status:206,headers:{'Content-Type':hit.headers.get('Content-Type')||'audio/mpeg','Content-Range':`bytes ${a}-${b}/${all.size}`,'Content-Length':String(b-a+1),'Accept-Ranges':'bytes'}});
+}
 async function fromCache(req,e){
   const cache=await caches.open(CACHE), hit=await cache.match(req);
   const fresh=fetch(req).then(r=>{ if(r.ok) cache.put(req,r.clone()); return r; });

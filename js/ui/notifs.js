@@ -10,7 +10,7 @@ import {getDaily,getLeaders,getMyTours,getSocial,myTournaments} from '../online.
 import {setS,setScreen} from '../state.js';
 import {player,store} from '../storage.js';
 import {standings} from './online.js';
-import {esc,showOv} from './screens.js';
+import {esc,place,showOv} from './screens.js';
 import {isWeek} from './weekly.js';
 
 const card=(logo,title,body)=>`<div class="card n-card"><div class="head"><div class="logo">${logo}</div><h2>${title}</h2></div><div class="body">${body}</div></div>`;
@@ -48,15 +48,15 @@ export async function checkNotifs(){
       if(ended.has(t.code)) return; ended.add(t.code);
       if(first||!played) return;
       const rows=standings(x), i=rows.findIndex(r=>r.player_id===p.id);
-      add(d,{id:'te-'+t.code,k:'te',code:t.code,name:t.name,place:i+1,of:rows.length}); });
+      add(d,{id:'te-'+t.code,k:'te',code:t.code,name:t.name,place:place(rows,i,q=>String(q.total)),of:rows.length}); });
     d.ended=[...ended].slice(-80);
     // friends: one who's ahead of you in an event now and wasn't last time (the first time, nothing: it only learns
-    // who's ahead); someone new who added you as a friend (the first time, only the last two days')
+    // who's ahead; nor in an event you had no mark in, or a friend you didn't have: they were ahead already); someone new who added you as a friend (the first time, only the last two days')
     if(soc&&!soc.offline){
-      const now=soc.ahead.map(a=>a.ev+'|'+a.player_id), was=d.ahead?new Set(d.ahead):null;
+      const now=soc.ahead.map(a=>a.ev+'|'+a.player_id), was=d.ahead&&d.evs?new Set(d.ahead):null;
       // (not when the same mark took your world record: that notice says it already)
-      if(was) soc.ahead.forEach(a=>{ if(!was.has(a.ev+'|'+a.player_id)&&!d.list.some(n=>n.id===`wr-${a.ev}-${a.player_id}-${a.mark}`)) add(d,{id:`fp-${a.ev}-${a.player_id}-${a.mark}`,k:'fp',ev:a.ev,who:a.name,mark:a.mark}); });
-      d.ahead=now;
+      if(was) soc.ahead.forEach(a=>{ if(!was.has(a.ev+'|'+a.player_id)&&d.evs.includes(a.ev)&&d.pals.includes(a.player_id)&&!d.list.some(n=>n.id===`wr-${a.ev}-${a.player_id}-${a.mark}`)) add(d,{id:`fp-${a.ev}-${a.player_id}-${a.mark}`,k:'fp',ev:a.ev,who:a.name,mark:a.mark}); });
+      d.ahead=now; d.evs=soc.evs||[]; d.pals=soc.friends;
       // a new friend request to you (the first time, only the last two days'); one of yours someone accepted
       const seen=d.req?new Set(d.req):null;
       soc.req.forEach(f=>{ if(seen?!seen.has(f.player_id):Date.now()-Date.parse(f.created_at)<2*864e5) add(d,{id:'fr-'+f.player_id+'-'+f.created_at,k:'fr',pid:f.player_id,who:f.name}); });

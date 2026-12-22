@@ -1,4 +1,6 @@
 // localStorage wrapper, players (profiles) and records
+import {EVENTS} from './config.js';
+
 export const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 // art style: the game uses stickmen drawn in code. The drawn characters (image pieces and animation strips under
 // assets/characters/) are kept but switched off: set stick to false to bring them back (their images then load too).
@@ -44,11 +46,11 @@ export function switchPlayer(id){ if(DB.list.some(p=>p.id===id)){ DB.cur=id; sav
 // a local player now protected on the server: takes the server's id and token
 // (another account: its records go up again; the same account already on this device: both merge into one)
 export function linkPlayer(remote){ const p=player(); if(!p) return;
-  if(p.id!==remote.id) p.sent={};
+  if(p.id!==remote.id){ p.sent={}; p.psent={}; }
   const twin=DB.list.find(q=>q!==p&&q.id===remote.id);
   if(twin){ p.played=playedCount(p)+playedCount(twin); p.history=p.history.concat(twin.history).sort((a,b)=>b.date-a.date).slice(0,HISTORY_MAX); p.tours=p.tours.concat(twin.tours);
-    Object.entries(twin.rec).forEach(([k,v])=>{ const sprint=k==='100'||k==='110h'; if(p.rec[k]==null||(k==='tour'?v>p.rec[k]:better(sprint,v,p.rec[k]))) p.rec[k]=v; });
-    Object.entries(twin.best).forEach(([k,l])=>{ p.best[k]=(p.best[k]||[]).concat(l); });
+    Object.entries(twin.rec).forEach(([k,v])=>{ const sprint=isTime(k); if(p.rec[k]==null||better(sprint,v,p.rec[k])){ p.rec[k]=v; if(SCORE_IDS.includes(k)) p[survBestKey(k)]=twin[survBestKey(k)]; } });
+    Object.entries(twin.best).forEach(([k,l])=>{ p.best[k]=(p.best[k]||[]).concat(l).sort((x,y)=>isTime(k)?x.v-y.v:y.v-x.v).slice(0,TOP); });
     DB.list=DB.list.filter(q=>q!==twin); }
   Object.assign(p,{id:remote.id,name:remote.name,color:remote.color,token:remote.token,expired:false}); DB.cur=p.id; save(); bind(); }
 // best marks kept on the server (logging in on another phone or app): the better of each stays as personal record
@@ -80,6 +82,7 @@ export function applyWipes(wipes){
 }
 export function updatePlayer(fields){ const p=player(); if(!p) return; Object.assign(p,fields); save(); }
 export function deletePlayer(id){ DB.list=DB.list.filter(p=>p.id!==id); if(DB.cur===id) DB.cur=DB.list[0]?.id||null; save(); bind(); }
+const isTime=id=>EVENTS.some(e=>e.id===id&&e.type==='sprint');  // (lower is better)
 const better=(sprint,a,b)=>sprint?a<b:a>b;
 // the year and the month a moment belongs to, in Argentina's time (UTC-3), as the server counts them: ['2026', '2026-10']
 export const periods=t=>{ const d=new Date(t-3*3600000), y=String(d.getUTCFullYear()); return [y,y+'-'+String(d.getUTCMonth()+1).padStart(2,'0')]; };

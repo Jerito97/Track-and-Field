@@ -78,10 +78,9 @@ export function showSurvival(mode=shownMode){
     <div class="s-best"><span class="lbl">Tu mejor partida</span><b>${b?`${b.pts} pts`:'—'}</b>${b?`<small>Llegaste a la ronda ${b.rounds+1}</small>`:''}</div>
     <div class="btns"><button class="btn${sv?' alt':''}" data-act="sstart"${sv?'':' data-focus'}>${sv?'Nueva partida':'Jugar'}</button><button class="btn alt" data-act="board" data-i="${boardI(m)}">Récords</button><button class="btn alt" data-act="surv">Volver</button></div>`));
 }
-export function startSurvival(){
+export function startSurvival(b){
   // a new run replaces the saved one (asks once if there is one)
-  if(saved()&&!startSurvival.sure){ startSurvival.sure=true; const b=document.querySelector('[data-act="sstart"]'); if(b){ b.textContent='¿Empezar de cero? Tocá de nuevo'; return; } }
-  startSurvival.sure=false;
+  if(saved(MODES[shownMode])&&b&&!b.dataset.sure){ b.dataset.sure='1'; b.textContent='¿Empezar de cero? Tocá de nuevo'; return; }
   const m=MODES[shownMode];
   G.mode='surv'; G.surv={mode:shownMode,round:1,order:shuffle(m.evs.slice()),k:0,pts:0,won:0,log:[]}; keep();
   showSurvEvent();

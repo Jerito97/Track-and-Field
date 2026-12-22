@@ -14,7 +14,7 @@ const t=async sp=>(await call(null,{top:'100',...(sp?{span:sp}:{})})).top.map(r=
 const H=await t(''), Y=await t('year'), M=await t('month'); console.log('  histórico:',H,'| año:',Y,'| mes:',M);
 ok(H==='Caro 10, Ana 10.1, Beto 10.4'&&Y==='Ana 10.1, Beto 10.4'&&M==='Ana 10.1, Beto 10.4','las tres tablas coinciden (año y mes con lo de este año del histórico; histórico con lo mejor del año)');
 // the one-time repair writes it down too
-await q("delete from migrations where id='boards-agree-1'"); const call2=await mk('?again'); await call2(null,{top:'100'});
+await q("delete from migrations where id='boards-agree-1' or id like 'setup-%'"); const call2=await mk('?again'); await call2(null,{top:'100'});
 const pm=(await q("select count(*)::int n from pmarks where player_id=$1 and ev='100'",[A.player.id])).rows[0].n, bm=(await q("select mark from marks where player_id=$1 and ev='100'",[B.player.id])).rows[0].mark;
 ok(pm===2&&bm===10.4,'la reparación de una vez guarda lo que faltaba (Ana en año y mes, Beto 10.4 en el histórico)');
 // daily challenges won: two past days won by Ana, one by Beto, today's doesn't count yet

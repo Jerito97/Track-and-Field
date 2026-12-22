@@ -5,7 +5,7 @@ import {EVENTS} from '../config.js';
 import {newEvent,startPlay} from '../game/core.js';
 import {fmt,pts} from '../game/scoring.js';
 import {cleanCode,closeTournament,createTournament,repeatTournament,getMyTours,getTournament,inviteLink,invitePlayer,joinTournament,myTournaments,sendResult} from '../online.js';
-import {buildAthletes,G,screen,setS,setScreen} from '../state.js';
+import {buildAthletes,G,setS,setScreen} from '../state.js';
 import {player,players,store} from '../storage.js';
 import {loadPlayers} from './people.js';
 import {CATS,catOf,esc,paintOv,place,placeTd,showOv} from './screens.js';
@@ -107,7 +107,7 @@ export const onJoin=(raw)=>guard(async()=>{
 
 // results waiting to be sent (no connection when the event ended), each with whose it is: sent with that player's
 // session when there's connection (board opened, back online, game opened). An event left halfway by closing the game
-// (marked as started and never finished) is sent as a foul. Kept only while it can still go through: no connection,
+// (marked as started and never finished) is sent as a foul; one still being played (also paused, or between rounds) isn't. Kept only while it can still go through: no connection,
 // session to renew, or a server failure; anything the server refuses (already played, finished...) is dropped.
 const PENDING='odb-online-pending', STARTED='odb-online-started';
 const pending=()=>store.get(PENDING,[]).filter(p=>p.pid);
@@ -116,7 +116,7 @@ let flushing=null;
 export function flush(){ if(!flushing) flushing=flushNow().finally(()=>{ flushing=null; }); return flushing; }
 async function flushNow(){
   const st=store.get(STARTED,null);
-  if(st&&!(screen==='play'&&G.mode==='online')){ store.set(STARTED,null); store.set(PENDING,pending().concat({...st,mark:null})); }
+  if(st&&!(G.mode==='online'&&!G.sent)){ store.set(STARTED,null); store.set(PENDING,pending().concat({...st,mark:null})); }
   const left=[];
   for(const p of pending()){ const tk=players().find(q=>q.id===p.pid)?.token; if(!tk){ left.push(p); continue; }
     try{ await sendResult(p.code,p.ev,p.mark,tk); }catch(e){ if(keep(e)) left.push(p); } }

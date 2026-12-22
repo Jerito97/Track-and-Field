@@ -47,99 +47,108 @@ let sql=null, ready=null;
 function db(){
   if(!sql){ const url=process.env.DATABASE_URL||process.env.POSTGRES_URL; if(!url) throw new Error('no database configured'); sql=neon(url); }
   if(!ready) ready=(async()=>{
-    await sql`create table if not exists users(id text primary key, name text not null, name_key text not null unique,
-      color text not null, pin_salt text not null, pin_hash text not null, token_hash text not null,
-      fails int not null default 0, locked_until timestamptz, created_at timestamptz not null default now())`;
-    await sql`create table if not exists tournaments(code text primary key, name text not null, events text not null,
-      host_id text not null, created_at timestamptz not null default now())`;
-    await sql`alter table tournaments add column if not exists ends_at timestamptz`;
-    await sql`alter table tournaments add column if not exists closed_at timestamptz`;
-    await sql`alter table tournaments add column if not exists close_reason text`;
-    await sql`create table if not exists entries(code text not null references tournaments(code) on delete cascade,
-      player_id text not null, name text not null, color text not null, joined_at timestamptz not null default now(),
-      primary key(code,player_id))`;
-    // who put a player in (invited from the game; null: joined with the code, or the host)
-    await sql`alter table entries add column if not exists invited_by text`;
-    await sql`create table if not exists results(code text not null references tournaments(code) on delete cascade,
-      player_id text not null, ev text not null, mark double precision, created_at timestamptz not null default now(),
-      primary key(code,player_id,ev))`;
-    await sql`create table if not exists sessions(token_hash text primary key, user_id text not null references users(id) on delete cascade,
-      created_at timestamptz not null default now())`;
-    await sql`create table if not exists marks(player_id text not null references users(id) on delete cascade, ev text not null,
-      mark double precision not null, made_at timestamptz not null default now(), primary key(player_id,ev))`;
-    await sql`alter table marks add column if not exists rounds int`;
-    await sql`alter table users add column if not exists admin boolean not null default false`;
-    await sql`create table if not exists groups(id text primary key, name text not null, owner_id text not null, created_at timestamptz not null default now())`;
-    await sql`create table if not exists group_members(group_id text not null references groups(id) on delete cascade,
-      player_id text not null references users(id) on delete cascade, added_at timestamptz not null default now(), primary key(group_id,player_id))`;
-    // friends: each player's list (one way: adding someone doesn't need their yes); their boards are you and them
-    await sql`create table if not exists friends(player_id text not null references users(id) on delete cascade,
-      friend_id text not null references users(id) on delete cascade, added_at timestamptz not null default now(), primary key(player_id,friend_id))`;
-    // friend requests: from one player to another, until it's accepted (both become friends) or turned down
-    await sql`create table if not exists friend_requests(from_id text not null references users(id) on delete cascade,
-      to_id text not null references users(id) on delete cascade, created_at timestamptz not null default now(), primary key(from_id,to_id))`;
-    // each player's best of each year and of each month (period '2026', '2026-10'), for the boards of this year and month
-    await sql`create table if not exists pmarks(player_id text not null references users(id) on delete cascade, ev text not null,
-      period text not null, mark double precision not null, made_at timestamptz not null default now(), rounds int, primary key(player_id,ev,period))`;
-    // one-time resets, each run once ever: the triple jump and the hammer (and later the high jump and the shot put) start from scratch once published (the marks
-    // they had were tests made while they were being tried out)
-    // the daily challenge: each player's one go at the day's event (mark null: fouled, or left / closed halfway)
-    await sql`create table if not exists daily(day text not null, player_id text not null references users(id) on delete cascade,
-      ev text not null, mark double precision, made_at timestamptz not null default now(), primary key(day,player_id))`;
-    // each day's event, kept the first time it's asked for (a change in how it's drawn can't change a day under way)
-    await sql`create table if not exists daily_ev(day text primary key, ev text not null)`;
-    // records wiped out (one player's, or everyone's with player_id null): each phone clears what it kept of them
-    // made before «at» (else it would keep the old one as its record and never send a new, worse one)
-    await sql`create table if not exists wipes(id serial primary key, ev text not null, player_id text, at timestamptz not null default now())`;
-    await sql`create table if not exists migrations(id text primary key, done_at timestamptz not null default now())`;
-    if((await sql`insert into migrations(id) values('reset-tj-ham-1') on conflict do nothing returning id`).length)
-      await sql`delete from marks where ev in ('tj','ham')`;
-    // the same for the high jump and the shot put
-    if((await sql`insert into migrations(id) values('reset-hj-sp-1') on conflict do nothing returning id`).length){
-      await sql`delete from marks where ev in ('hj','sp')`; await sql`delete from pmarks where ev in ('hj','sp')`; }
-    // and swimming
-    if((await sql`insert into migrations(id) values('reset-swim-1') on conflict do nothing returning id`).length){
-      await sql`delete from marks where ev in ('crawl','breast','fly')`; await sql`delete from pmarks where ev in ('crawl','breast','fly')`; }
-    if((await sql`insert into migrations(id) values('reset-4x100-1') on conflict do nothing returning id`).length){
-      await sql`delete from marks where ev='4x100'`; await sql`delete from pmarks where ev='4x100'`; }
-    // again once the change gave the next runner half the speed plus a boost (the marks before were easier)
-    if((await sql`insert into migrations(id) values('reset-4x100-2') on conflict do nothing returning id`).length){
-      await sql`delete from marks where ev='4x100'`; await sql`delete from pmarks where ev='4x100'`; }
-    // 21/10/2026's challenge started over: the versions put up that night each drew a different event for it
-    if((await sql`insert into migrations(id) values('reset-daily-2026-10-21') on conflict do nothing returning id`).length)
-      await sql`delete from daily where day='2026-10-21'`;
-    // the groups gave way to friends: everyone in a group gets the others in it as friends
-    if((await sql`insert into migrations(id) values('groups-to-friends-1') on conflict do nothing returning id`).length)
-      await sql`insert into friends(player_id,friend_id) select a.player_id,b.player_id from group_members a join group_members b on a.group_id=b.group_id and a.player_id<>b.player_id on conflict do nothing`;
-    // the boards agree once: each period's best has the all-time marks made in it, the all-time has every period's best
-    if((await sql`insert into migrations(id) values('boards-agree-1') on conflict do nothing returning id`).length){
-      for(const m of await sql`select player_id,ev,mark,made_at,rounds from marks`) for(const pk of periods(m.made_at)){
-        if(SPRINT.includes(m.ev)) await sql`insert into pmarks(player_id,ev,period,mark,made_at,rounds) values(${m.player_id},${m.ev},${pk},${m.mark},${m.made_at},${m.rounds})
-          on conflict(player_id,ev,period) do update set mark=excluded.mark, made_at=excluded.made_at where excluded.mark<pmarks.mark`;
-        else await sql`insert into pmarks(player_id,ev,period,mark,made_at,rounds) values(${m.player_id},${m.ev},${pk},${m.mark},${m.made_at},${m.rounds})
-          on conflict(player_id,ev,period) do update set mark=excluded.mark, made_at=excluded.made_at, rounds=excluded.rounds where excluded.mark>pmarks.mark`; }
-      for(const m of await sql`select player_id,ev,mark,made_at,rounds from pmarks`){
-        if(SPRINT.includes(m.ev)) await sql`insert into marks(player_id,ev,mark,made_at,rounds) values(${m.player_id},${m.ev},${m.mark},${m.made_at},${m.rounds})
-          on conflict(player_id,ev) do update set mark=excluded.mark, made_at=excluded.made_at where excluded.mark<marks.mark`;
-        else await sql`insert into marks(player_id,ev,mark,made_at,rounds) values(${m.player_id},${m.ev},${m.mark},${m.made_at},${m.rounds})
-          on conflict(player_id,ev) do update set mark=excluded.mark, made_at=excluded.made_at, rounds=excluded.rounds where excluded.mark>marks.mark`; } }
-    // the discus published: from zero (nothing from while it was being tried out)
-    if((await sql`insert into migrations(id) values('reset-dis-1') on conflict do nothing returning id`).length) await wipe(sql,'dis',null);
-    // friends became mutual (a request the other accepts): a one-way friend from before turns into a request to them
-    if((await sql`insert into migrations(id) values('friends-mutual-1') on conflict do nothing returning id`).length){
-      await sql`insert into friend_requests(from_id,to_id,created_at) select f.player_id,f.friend_id,f.added_at from friends f
-        where not exists(select 1 from friends r where r.player_id=f.friend_id and r.friend_id=f.player_id) on conflict do nothing`;
-      await sql`delete from friends f where not exists(select 1 from friends r where r.player_id=f.friend_id and r.friend_id=f.player_id)`; }
-    // pole vault started over (the records cleared before lived on in the phones and in this year's / month's boards)
-    if((await sql`insert into migrations(id) values('reset-pv-2') on conflict do nothing returning id`).length) await wipe(sql,'pv',null);
-    // when each player was last in the game (marked as they use it); for those from before, their last result
-    await sql`alter table users add column if not exists seen_at timestamptz`;
-    if((await sql`insert into migrations(id) values('seen-1') on conflict do nothing returning id`).length)
-      await sql`update users u set seen_at=greatest((select max(made_at) from marks where player_id=u.id),(select max(created_at) from results where player_id=u.id),
-        (select max(made_at) from daily where player_id=u.id),u.created_at) where seen_at is null`;
+    // a server just started: everything below was already done by this same version of it? one question instead of dozens
+    try{ if((await sql`select 1 from migrations where id=${SETUP_ID}`).length) return; }catch(e){ /* a new database */ }
+    await setup(sql);
+    await sql`insert into migrations(id) values(${SETUP_ID}) on conflict do nothing`;
   })().catch(e=>{ ready=null; throw e; });
   return ready.then(()=>sql);
 }
+// the tables and the one-time changes, each safe to run again
+async function setup(sql){
+  await sql`create table if not exists users(id text primary key, name text not null, name_key text not null unique,
+    color text not null, pin_salt text not null, pin_hash text not null, token_hash text not null,
+    fails int not null default 0, locked_until timestamptz, created_at timestamptz not null default now())`;
+  await sql`create table if not exists tournaments(code text primary key, name text not null, events text not null,
+    host_id text not null, created_at timestamptz not null default now())`;
+  await sql`alter table tournaments add column if not exists ends_at timestamptz`;
+  await sql`alter table tournaments add column if not exists closed_at timestamptz`;
+  await sql`alter table tournaments add column if not exists close_reason text`;
+  await sql`create table if not exists entries(code text not null references tournaments(code) on delete cascade,
+    player_id text not null, name text not null, color text not null, joined_at timestamptz not null default now(),
+    primary key(code,player_id))`;
+  // who put a player in (invited from the game; null: joined with the code, or the host)
+  await sql`alter table entries add column if not exists invited_by text`;
+  await sql`create table if not exists results(code text not null references tournaments(code) on delete cascade,
+    player_id text not null, ev text not null, mark double precision, created_at timestamptz not null default now(),
+    primary key(code,player_id,ev))`;
+  await sql`create table if not exists sessions(token_hash text primary key, user_id text not null references users(id) on delete cascade,
+    created_at timestamptz not null default now())`;
+  await sql`create table if not exists marks(player_id text not null references users(id) on delete cascade, ev text not null,
+    mark double precision not null, made_at timestamptz not null default now(), primary key(player_id,ev))`;
+  await sql`alter table marks add column if not exists rounds int`;
+  await sql`alter table users add column if not exists admin boolean not null default false`;
+  await sql`create table if not exists groups(id text primary key, name text not null, owner_id text not null, created_at timestamptz not null default now())`;
+  await sql`create table if not exists group_members(group_id text not null references groups(id) on delete cascade,
+    player_id text not null references users(id) on delete cascade, added_at timestamptz not null default now(), primary key(group_id,player_id))`;
+  // friends: each player's list (one way: adding someone doesn't need their yes); their boards are you and them
+  await sql`create table if not exists friends(player_id text not null references users(id) on delete cascade,
+    friend_id text not null references users(id) on delete cascade, added_at timestamptz not null default now(), primary key(player_id,friend_id))`;
+  // friend requests: from one player to another, until it's accepted (both become friends) or turned down
+  await sql`create table if not exists friend_requests(from_id text not null references users(id) on delete cascade,
+    to_id text not null references users(id) on delete cascade, created_at timestamptz not null default now(), primary key(from_id,to_id))`;
+  // each player's best of each year and of each month (period '2026', '2026-10'), for the boards of this year and month
+  await sql`create table if not exists pmarks(player_id text not null references users(id) on delete cascade, ev text not null,
+    period text not null, mark double precision not null, made_at timestamptz not null default now(), rounds int, primary key(player_id,ev,period))`;
+  // one-time resets, each run once ever: the triple jump and the hammer (and later the high jump and the shot put) start from scratch once published (the marks
+  // they had were tests made while they were being tried out)
+  // the daily challenge: each player's one go at the day's event (mark null: fouled, or left / closed halfway)
+  await sql`create table if not exists daily(day text not null, player_id text not null references users(id) on delete cascade,
+    ev text not null, mark double precision, made_at timestamptz not null default now(), primary key(day,player_id))`;
+  // each day's event, kept the first time it's asked for (a change in how it's drawn can't change a day under way)
+  await sql`create table if not exists daily_ev(day text primary key, ev text not null)`;
+  // records wiped out (one player's, or everyone's with player_id null): each phone clears what it kept of them
+  // made before «at» (else it would keep the old one as its record and never send a new, worse one)
+  await sql`create table if not exists wipes(id serial primary key, ev text not null, player_id text, at timestamptz not null default now())`;
+  await sql`create table if not exists migrations(id text primary key, done_at timestamptz not null default now())`;
+  if((await sql`insert into migrations(id) values('reset-tj-ham-1') on conflict do nothing returning id`).length)
+    await sql`delete from marks where ev in ('tj','ham')`;
+  // the same for the high jump and the shot put
+  if((await sql`insert into migrations(id) values('reset-hj-sp-1') on conflict do nothing returning id`).length){
+    await sql`delete from marks where ev in ('hj','sp')`; await sql`delete from pmarks where ev in ('hj','sp')`; }
+  // and swimming
+  if((await sql`insert into migrations(id) values('reset-swim-1') on conflict do nothing returning id`).length){
+    await sql`delete from marks where ev in ('crawl','breast','fly')`; await sql`delete from pmarks where ev in ('crawl','breast','fly')`; }
+  if((await sql`insert into migrations(id) values('reset-4x100-1') on conflict do nothing returning id`).length){
+    await sql`delete from marks where ev='4x100'`; await sql`delete from pmarks where ev='4x100'`; }
+  // again once the change gave the next runner half the speed plus a boost (the marks before were easier)
+  if((await sql`insert into migrations(id) values('reset-4x100-2') on conflict do nothing returning id`).length){
+    await sql`delete from marks where ev='4x100'`; await sql`delete from pmarks where ev='4x100'`; }
+  // 21/10/2026's challenge started over: the versions put up that night each drew a different event for it
+  if((await sql`insert into migrations(id) values('reset-daily-2026-10-21') on conflict do nothing returning id`).length)
+    await sql`delete from daily where day='2026-10-21'`;
+  // the groups gave way to friends: everyone in a group gets the others in it as friends
+  if((await sql`insert into migrations(id) values('groups-to-friends-1') on conflict do nothing returning id`).length)
+    await sql`insert into friends(player_id,friend_id) select a.player_id,b.player_id from group_members a join group_members b on a.group_id=b.group_id and a.player_id<>b.player_id on conflict do nothing`;
+  // the boards agree once: each period's best has the all-time marks made in it, the all-time has every period's best
+  if((await sql`insert into migrations(id) values('boards-agree-1') on conflict do nothing returning id`).length){
+    for(const m of await sql`select player_id,ev,mark,made_at,rounds from marks`) for(const pk of periods(m.made_at)){
+      if(SPRINT.includes(m.ev)) await sql`insert into pmarks(player_id,ev,period,mark,made_at,rounds) values(${m.player_id},${m.ev},${pk},${m.mark},${m.made_at},${m.rounds})
+        on conflict(player_id,ev,period) do update set mark=excluded.mark, made_at=excluded.made_at where excluded.mark<pmarks.mark`;
+      else await sql`insert into pmarks(player_id,ev,period,mark,made_at,rounds) values(${m.player_id},${m.ev},${pk},${m.mark},${m.made_at},${m.rounds})
+        on conflict(player_id,ev,period) do update set mark=excluded.mark, made_at=excluded.made_at, rounds=excluded.rounds where excluded.mark>pmarks.mark`; }
+    for(const m of await sql`select player_id,ev,mark,made_at,rounds from pmarks`){
+      if(SPRINT.includes(m.ev)) await sql`insert into marks(player_id,ev,mark,made_at,rounds) values(${m.player_id},${m.ev},${m.mark},${m.made_at},${m.rounds})
+        on conflict(player_id,ev) do update set mark=excluded.mark, made_at=excluded.made_at where excluded.mark<marks.mark`;
+      else await sql`insert into marks(player_id,ev,mark,made_at,rounds) values(${m.player_id},${m.ev},${m.mark},${m.made_at},${m.rounds})
+        on conflict(player_id,ev) do update set mark=excluded.mark, made_at=excluded.made_at, rounds=excluded.rounds where excluded.mark>marks.mark`; } }
+  // the discus published: from zero (nothing from while it was being tried out)
+  if((await sql`insert into migrations(id) values('reset-dis-1') on conflict do nothing returning id`).length) await wipe(sql,'dis',null);
+  // friends became mutual (a request the other accepts): a one-way friend from before turns into a request to them
+  if((await sql`insert into migrations(id) values('friends-mutual-1') on conflict do nothing returning id`).length){
+    await sql`insert into friend_requests(from_id,to_id,created_at) select f.player_id,f.friend_id,f.added_at from friends f
+      where not exists(select 1 from friends r where r.player_id=f.friend_id and r.friend_id=f.player_id) on conflict do nothing`;
+    await sql`delete from friends f where not exists(select 1 from friends r where r.player_id=f.friend_id and r.friend_id=f.player_id)`; }
+  // pole vault started over (the records cleared before lived on in the phones and in this year's / month's boards)
+  if((await sql`insert into migrations(id) values('reset-pv-2') on conflict do nothing returning id`).length) await wipe(sql,'pv',null);
+  // when each player was last in the game (marked as they use it); for those from before, their last result
+  await sql`alter table users add column if not exists seen_at timestamptz`;
+  if((await sql`insert into migrations(id) values('seen-1') on conflict do nothing returning id`).length)
+    await sql`update users u set seen_at=greatest((select max(made_at) from marks where player_id=u.id),(select max(created_at) from results where player_id=u.id),
+      (select max(made_at) from daily where player_id=u.id),u.created_at) where seen_at is null`;
+}
+// changes by itself whenever setup() does, so whatever is added to it runs once published
+const SETUP_ID='setup-'+createHash('sha256').update(String(setup)).digest('hex').slice(0,16);
 
 // a new tournament (its host already in): valid events, 1, 3 or 7 days; returns its code
 async function newTournament(sql,u,name,evs,d){
@@ -371,7 +380,7 @@ async function social(sql,pid){
   const ahead=theirs.filter(t=>{ const me=mine.find(m=>m.ev===t.ev); return SPRINT.includes(t.ev)?t.mark<me.mark:t.mark>me.mark; });
   const req=await sql`select r.from_id as player_id,u.name,r.created_at from friend_requests r join users u on u.id=r.from_id where r.to_id=${pid} order by r.created_at desc limit 50`;
   const out=await sql`select r.to_id as player_id,u.name from friend_requests r join users u on u.id=r.to_id where r.from_id=${pid}`, friends=(await sql`select friend_id from friends where player_id=${pid}`).map(r=>r.friend_id);
-  return {ahead,req,out,friends};
+  return {ahead,req,out,friends,evs:mine.map(m=>m.ev)};
 }
 // your friends (name and colour), in the order you added them
 // and the requests: to you (to accept or turn down) and yours still waiting

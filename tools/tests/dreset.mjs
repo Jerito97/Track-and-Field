@@ -5,7 +5,7 @@ const call=await mk('');
 const A=await call({action:'register',name:'Ana',pin:'1234',color:'#e8262d'}), B=await call({action:'register',name:'Beto',pin:'1234',color:'#2f6fd6'});
 const q=(s,p)=>globalThis.__pg.query(s,p);
 // as it was: Ana played today another event, Beto played yesterday
-await q("delete from migrations where id='reset-daily-2026-10-21'");
+await q("delete from migrations where id='reset-daily-2026-10-21' or id like 'setup-%'");
 await q("insert into daily(day,player_id,ev,mark) values('2026-10-21',$1,'lj',7.1),('2026-10-20',$2,'pv',5)",[A.player.id,B.player.id]);
 const call2=await mk('?again');
 const d=await call2(null,{daily:'1',player:A.player.id});
