@@ -6,7 +6,7 @@ import {animReady,animScale,drawAnim,drawAthlete,drawSprite} from '../rig.js';
 import {ATH,G,S} from '../state.js';
 import {podiumPose} from '../stick.js';
 import {STYLE} from '../storage.js';
-import {drawBackdrop,drawBoards,drawStands,setTheme,GRASS,GRASS_L,TARTAN,TARTAN_D} from './scenery.js';
+import {cinderOn,drawBackdrop,groundLight,turfOn,drawBoards,drawStands,setTheme,GRASS,GRASS_L,TARTAN,TARTAN_D} from './scenery.js';
 import {txt} from './text.js';
 
 // front view from the drawn celebration (frame 0 standing, 3 arm up) when loaded; s as in drawChar
@@ -16,12 +16,14 @@ function podiumAthlete(C,s,x,feet,up){
 }
 export function drawPodium(){
   const p=S.podium;
-  setTheme(false); ctx.fillStyle='#bcd3ea'; ctx.fillRect(0,0,LW,LH);
+  setTheme(false,false,false,'night'); ctx.fillStyle='#bcd3ea'; ctx.fillRect(0,0,LW,LH);
   // the grandstand picture drifting slowly, a strip of grass and the podium on the red track (as in the illustration)
   if(!drawBackdrop(S.clock*6,0,164)){ drawStands(0,20,150,1,S.clock); drawBoards(0,150,14,24); }
   ctx.fillStyle=GRASS; ctx.fillRect(0,164,LW,34); for(let i=0;i<LW;i+=60){ ctx.fillStyle=GRASS_L; ctx.fillRect(i,164,30,34); }
+  turfOn(0,LW,164,34,0,24);
   ctx.fillStyle='#fff'; ctx.fillRect(0,198,LW,2); ctx.fillStyle=TARTAN; ctx.fillRect(0,200,LW,LH-200);
   for(let y=200;y<LH;y+=30){ ctx.fillStyle=TARTAN_D; ctx.fillRect(0,y+16,LW,14); ctx.fillStyle='#fff'; ctx.fillRect(0,y+29,LW,1.5); }
+  cinderOn(0,LW,200,LH-200,0,24); groundLight(164,LH);
   const cx=LW/2, gy=262, s=34;
   const spots=[{dx:0,h:34},{dx:-62,h:22},{dx:62,h:12}];
   p.order.slice(3).forEach((a,i)=>podiumAthlete(a.C,s*.85,cx+(i%2?1:-1)*(124+Math.floor(i/2)*34),gy+16,false));

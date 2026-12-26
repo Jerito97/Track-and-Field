@@ -10,14 +10,31 @@ import {drawPodium} from './podium.js';
 import {arrowBtn,drawSprint} from './sprint.js';
 import {drawSwim} from './swim.js';
 import {drawCycle} from './cycle.js';
+import {clamp} from '../utils.js';
+import {measure} from './quality.js';
 
 export function view(){
-  if(S.replay){ const f=S.replay.frames[Math.min(S.replay.i,S.replay.frames.length-1)]; return {...f,ev:S.ev,replay:true}; }
-  return {...snap(),ev:S.ev};
+  return pulled(S.replay?replayed():{...snap(),ev:S.ev});
+}
+function replayed(){ const f=S.replay.frames[Math.min(S.replay.i,S.replay.frames.length-1)]; return {...f,ev:S.ev,replay:true}; }
+// at full speed the camera pulls back a little (only what's seen: the game measures in metres), round the athlete, or
+// round what's been thrown; back to its place when slowing down
+let pull=0, pulledAt=0;
+const PULL=.1;
+function pulled(V){
+  const ev=V.ev, now=performance.now()/1000, dt=Math.min(.05,Math.max(0,now-pulledAt)); pulledAt=now;
+  if(ev.swim||ev.cycle) return V;
+  const fly=V.jv&&!V.jv.held, runs=ev.type==='sprint'?!S.shot:['lj','tj','hj','pv','jav'].includes(ev.kind)&&!fly;
+  if(S.phase==='set'||S.phase==='ready') pull=0;
+  pull+=((runs?clamp(((V.v||0)-5)/5,0,1):0)-pull)*Math.min(1,dt*1.8);
+  if(pull<.01) return V;
+  const at=fly?V.jv.x:V.x, ppm=V.ppm*(1-PULL*pull);
+  return {...V,ppm,cam:at-(at-V.cam)*V.ppm/ppm};
 }
 // the menus' background doesn't move: drawn once for each screen size, then left as it is (saves the battery)
 let idleFor=null;
-export function frame(){
+export function frame(){ const t0=performance.now(); compose(); if(S&&S.ev) measure(performance.now()-t0); }
+function compose(){
   const idle=!(S&&(S.phase==='podium'||S.ev)), key=SIZED;
   if(idle&&idleFor===key) return;
   idleFor=idle?key:null;

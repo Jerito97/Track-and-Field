@@ -8,7 +8,9 @@ import {INK} from '../config.js';
 import {SCENE} from '../assets.js';
 import {drawStarter} from './sprint.js';
 import {drawBackdrop,drawStands,setTheme} from './scenery.js';
+import {Q} from './quality.js';
 import {txt} from './text.js';
+import {hash} from '../utils.js';
 
 // layout (logical px): top and bottom of the stands (the ceiling above), the deck's front edge, our lane's surface (GY)
 // and the floor
@@ -51,6 +53,9 @@ export function drawPool(o){
   ctx.lineTo(LW,GY+3); ctx.closePath(); ctx.fill();
   // the end walls: the starting block at 0, the touch pad at the far end
   wall(X(0),GY,fl,s,true,o.lane); wall(X(len),GY,fl,s,false);
+  // light coming down through the water
+  if(!Q.lite){ ctx.save(); ctx.globalCompositeOperation='lighter'; for(let i=0;i<9;i++){ const w=26+30*hash(i), x=((hash(i*3)*(LW+200)-o.cam*s*.9+Math.sin(t*.5+i)*14)%(LW+200)+LW+200)%(LW+200)-100, a=.05+.04*Math.sin(t*1.3+i*2);
+    const g=ctx.createLinearGradient(0,GY,0,fl); g.addColorStop(0,`rgba(190,240,255,${(a*1.6).toFixed(3)})`); g.addColorStop(1,'rgba(190,240,255,0)'); ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(x,GY+3); ctx.lineTo(x+w,GY+3); ctx.lineTo(x+w-34,fl); ctx.lineTo(x-46,fl); ctx.closePath(); ctx.fill(); } ctx.restore(); }
   startDeck(X,GY,s);
   // distance on the floor every 10 m
   for(let m=10;m<len;m+=10){ const x=X(m); if(x>-30&&x<LW+30) txt(m+' m',x,fl-10,'#fff',10); }

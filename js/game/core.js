@@ -1,6 +1,7 @@
 // Event setup, cues, popups and the per-frame update dispatcher
 import {loadCycleScene,loadSwimScene} from '../assets.js';
 import {tone} from '../audio.js';
+import {excite} from '../crowd.js';
 import {LW,PORTRAIT} from '../canvas.js';
 import {evAt} from '../config.js';
 import {POSE,runPose} from '../poses.js';
@@ -125,4 +126,4 @@ export function update(dt){
 }
 export function coast(dt){ if(S.ev.type==='field') return; S.v=Math.max(0,S.v-S.v*1.6*dt); S.x+=S.v*dt; S.legP+=S.v*dt*2.4; if(S.phase!=='set') S.pose=S.v>.3?runPose(S.legP,Math.min(1,S.v/4)):(S.finished?POSE.cheer:POSE.stand); }
 export function armsFor(){ const k=S.ev.kind; return k==='jav'?'jav':(k==='pv'?'pole':null); }
-export function judge(q){ const t=q>=.9?'¡PERFECTO!':q>=.7?'¡BIEN!':q>=.4?'REGULAR':'¡FLOJO!'; S.pops=S.pops.filter(p=>!p.small); S.pops.push({text:t,t:0,dur:.8,col:q>=.7?'#ffd23a':'#fff',sub:'',big:.55,small:true}); }
+export function judge(q){ if(q>=.9) excite(.7); const t=q>=.9?'¡PERFECTO!':q>=.7?'¡BIEN!':q>=.4?'REGULAR':'¡FLOJO!'; S.pops=S.pops.filter(p=>!p.small); S.pops.push({text:t,t:0,dur:.8,col:q>=.7?'#ffd23a':'#fff',sub:'',big:.55,small:true}); }

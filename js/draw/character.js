@@ -29,7 +29,7 @@ const STICK_K=1.15;
 // smooth stickman: when the pose changes kind (run -> jump, jump -> landing...), blend from what was on screen to
 // the new pose over BLEND_T s; continuous motion (the run cycle) passes straight through. One state per athlete
 // and canvas.
-const BLEND_T=.16, BLENDS=new WeakMap();
+const BLEND_T=.2, BLENDS=new WeakMap();
 const flat=(J,rot)=>[J.hip,J.lean,...J.legs.flatMap(l=>[l.a,l.b]),...J.arms.flatMap(l=>[l.a,l.b]),rot||0];
 const unflat=v=>({hip:v[0],lean:v[1],legs:[{a:v[2],b:v[3]},{a:v[4],b:v[5]}],arms:[{a:v[6],b:v[7]},{a:v[8],b:v[9]}],rot:v[10]});
 function blendPose(c,C,J,rot){
@@ -46,10 +46,26 @@ function blendPose(c,C,J,rot){
   Object.assign(e,{t:now,tgt:cur,kind,out});
   const P=unflat(out); return {J:P,rot:P.rot};
 }
-// stickman: thick round lines and a filled head, all in the athlete's colour (far limbs a bit darker);
+const pale=hex=>{ const n=parseInt(hex.slice(1),16); return (n>>16)*.3+(n>>8&255)*.59+(n&255)*.11>205; };
+// what it wears on the head (origin at its middle, radius R, facing right): a headband with its knot's tails waving
+// behind (drawn first: behind); in the pool a cap and goggles, on the bike a pointed helmet
+function headgear(c,R,ow,kind,band,s,behind){
+  const swims=kind.startsWith('sw'), bike=kind==='bike', t=performance.now()/1000;
+  if(behind){ if(swims||bike) return; const fast=kind==='run'||kind==='hurdle', L=R*(fast?1.5:1.05), drop=fast?.12:.75;
+    [0,1].forEach(i=>{ const wv=Math.sin(t*(fast?17:3)+i*1.4)*R*(fast?.2:.08), y=-R*.3;
+      const tail=()=>{ c.beginPath(); c.moveTo(-R*.85,y); c.quadraticCurveTo(-R*.95-L*.5,y+wv+L*drop*.3,-R*.95-L,y+R*(.25*i)+L*drop-wv); c.stroke(); };
+      c.strokeStyle=INK; c.lineWidth=R*.26+ow*1.6; tail(); c.strokeStyle=band; c.lineWidth=R*.26; tail(); });
+    return; }
+  c.save(); c.beginPath(); c.arc(0,0,R+(bike?R:0),0,Math.PI*2); if(!bike) c.clip();
+  if(bike){ c.fillStyle=band; c.strokeStyle=INK; c.lineWidth=ow*1.2; c.beginPath(); c.moveTo(R*1.08,-R*.12); c.arc(0,-R*.05,R*1.1,-.1,-Math.PI*.8,true); c.quadraticCurveTo(-R*1.5,-R*.55,-R*2.1,-R*.05); c.lineTo(-R*.6,R*.1); c.closePath(); c.fill(); c.stroke(); }
+  else if(swims){ c.fillStyle=band; c.fillRect(-R,-R,R*2,R*.95); c.fillStyle=INK; c.fillRect(-R,-R*.1,R*2,R*.16); c.beginPath(); c.ellipse(R*.62,R*.02,R*.3,R*.22,0,0,Math.PI*2); c.fill(); }
+  else { c.fillStyle=INK; c.fillRect(-R,-R*.62,R*2,R*.62); c.fillStyle=band; c.fillRect(-R,-R*.52,R*2,R*.42); }
+  c.restore();
+}
+// stickman: thick round lines and a filled head, all in the athlete's colour (far limbs a bit darker), a dark outline;
 // same skeleton, origin and return value as drawChar
 export function drawStick(c,s,ox,oy,alt,J,C,rot){
-  ({J,rot}=blendPose(c,C,J,rot));
+  const kind=J.kind||(J.run?'run':''); ({J,rot}=blendPose(c,C,J,rot));
   oy-=alt*s; s*=STICK_K;  // a bit bigger than the vector doll, as tall as the drawn characters
   const hip=[0,J.hip], sl=Math.sin(J.lean), cl=Math.cos(J.lean);
   const sh=[hip[0]+.44*sl,hip[1]+.44*cl], head=[sh[0]+.27*sl,sh[1]+.27*cl];
@@ -57,13 +73,29 @@ export function drawStick(c,s,ox,oy,alt,J,C,rot){
   const legs=J.legs.map(l=>limb(hip,.4,.4,l.a,l.b,-1)), arms=J.arms.map(l=>limb(sh,.27,.25,l.a,l.b,1));
   const hipS=[ox,oy-J.hip*s];
   const rp=(x,y)=>{ let px=ox+x*s, py=oy-y*s; if(rot){ const dx=px-hipS[0], dy=py-hipS[1], co=Math.cos(rot), si=Math.sin(rot); px=hipS[0]+dx*co-dy*si; py=hipS[1]+dx*si+dy*co; } return [px,py]; };
-  const w=Math.max(2.6,s*.13), col=C.j, back=shadeHex(C.j,.72);
-  c.lineCap='round'; c.lineJoin='round'; c.lineWidth=w;
-  const seg=(pts,cl)=>{ c.strokeStyle=cl; c.beginPath(); c.moveTo(...rp(...pts[0])); for(let i=1;i<pts.length;i++) c.lineTo(...rp(...pts[i])); c.stroke(); };
-  seg([sh,arms[1][0],arms[1][1]],back); seg([hip,legs[1][0],legs[1][1]],back);
-  seg([hip,sh,head],col);
-  const hp=rp(...head); c.fillStyle=col; c.beginPath(); c.arc(hp[0],hp[1],s*.21,0,Math.PI*2); c.fill();
-  seg([hip,legs[0][0],legs[0][1]],col); seg([sh,arms[0][0],arms[0][1]],col);
+  const w=Math.max(2.6,s*.13), ow=Math.max(1,s*.032), col=C.j, back=shadeHex(C.j,.68), swims=kind.startsWith('sw'), fan=pale(C.j)?'#c8202c':'#ffffff';
+  c.lineCap='round'; c.lineJoin='round';
+  // (the knees and elbows round, not a corner)
+  const path=pts=>{ const q=pts.map(p=>rp(...p)); c.moveTo(...q[0]); if(q.length<3){ c.lineTo(...q[1]); return; }
+    const [A,B,D]=q, m=(p,o,t)=>[p[0]+(o[0]-p[0])*t,p[1]+(o[1]-p[1])*t]; c.lineTo(...m(B,A,.22)); c.quadraticCurveTo(...B,...m(B,D,.22)); c.lineTo(...D); };
+  const seg=(pts,cl,wd=w)=>{ c.strokeStyle=cl; c.lineWidth=wd; c.beginPath(); path(pts); c.stroke(); };
+  // a shoe at the end of the leg, its toe forward (swimming, the bare foot pointed)
+  const shoe=(l,a2,edge,cl)=>{ const e=l[1], t=swims?[e[0]+.09*Math.sin(a2),e[1]-.09*Math.cos(a2)]:[e[0]+.13*Math.cos(a2),e[1]+.13*Math.sin(a2)]; seg([e,t],edge?INK:cl,(edge?ow*2:0)+w*.92); };
+  const shin=J.legs.map(l=>l.a-l.b), shoeC=swims?null:fan;
+  const leg=(i,edge)=>{ const cl=i?back:col; shoe(legs[i],shin[i],edge,swims?cl:i?shadeHex(shoeC,.75):shoeC); seg([hip,...legs[i]],edge?INK:cl,w+(edge?ow*2:0)); };
+  const arm=(i,edge)=>seg([sh,...arms[i]],edge?INK:i?back:col,w+(edge?ow*2:0));
+  // the far arm and leg; then the body, the head and the near leg in one outline; the near arm over them, in its own
+  arm(1,true); arm(1); leg(1,true); leg(1);
+  const hp=rp(...head), R=s*.21, tilt=J.lean*.6+(rot||0);
+  c.save(); c.translate(hp[0],hp[1]); c.rotate(tilt); headgear(c,R,ow,kind,fan,s,true); c.restore();
+  leg(0,true); seg([hip,sh],INK,w+ow*2); seg([sh,head],INK,w+ow*2);
+  c.fillStyle=INK; c.beginPath(); c.arc(hp[0],hp[1],R+ow,0,Math.PI*2); c.fill();
+  seg([hip,sh],col); seg([sh,head],col); c.fillStyle=col; c.beginPath(); c.arc(hp[0],hp[1],R,0,Math.PI*2); c.fill();
+  leg(0);
+  c.save(); c.translate(hp[0],hp[1]); c.rotate(tilt); headgear(c,R,ow,kind,fan,s,false); c.restore();
+  arm(0,true); arm(0);
+  // (where it joins the shoulder, no outline)
+  const j=rp(...sh); c.fillStyle=col; c.beginPath(); c.arc(j[0],j[1],w*.5,0,Math.PI*2); c.fill();
   return {hand:rp(...arms[0][1])};
 }
 // figure with feet origin at (ox,oy); alt in meters; rot rotates around the hip

@@ -10,6 +10,7 @@ import {ME,S} from '../state.js';
 import {drawAthlete} from '../rig.js';
 import {drawBackdrop,drawPauseBtn,drawStands,setTheme} from './scenery.js';
 import {drawStarter} from './sprint.js';
+import {runTrail,streaks} from './fx.js';
 import {txt} from './text.js';
 
 // layout (logical px): the stands' top and bottom, the track's inner edge (where our wheels run), the barrier's
@@ -44,6 +45,9 @@ export function drawCycle(V){
   // the barrier at the top: a blue rail with a white edge
   ctx.fillStyle='#14284f'; ctx.beginPath(); pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); for(let i=pts.length-1;i>=0;i--) ctx.lineTo(pts[i][0],pts[i][1]-9); ctx.closePath(); ctx.fill();
   ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.beginPath(); pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y-9):ctx.moveTo(x,y-9)); ctx.stroke();
+  // the hall's lights shining on the varnish
+  { const g=ctx.createLinearGradient(0,TOP_BEND,0,GY); g.addColorStop(0,'rgba(40,20,5,.22)'); g.addColorStop(.35,'rgba(40,20,5,0)'); g.addColorStop(.7,'rgba(255,244,215,.2)'); g.addColorStop(1,'rgba(255,244,215,.04)'); ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(-8,GY); pts.forEach(([x,y])=>ctx.lineTo(x,y)); ctx.lineTo(LW+8,GY); ctx.closePath(); ctx.fill(); }
+  streaks(V.x,V.v*.8,s,TOP_STRAIGHT+22,GY-10);
   // the infield below
   ctx.fillStyle='#cdd5df'; ctx.fillRect(0,GY+11,LW,LH-GY-11); ctx.fillStyle='rgba(120,135,155,.35)'; for(let m=Math.floor(V.cam/2)*2;X(m)<LW;m+=2) ctx.fillRect(X(m),GY+11,1,LH-GY-11);
   // distance on the blue band every 50 m; the finish line every lap (white with a black line across the track)
@@ -59,6 +63,7 @@ export function drawCycle(V){
     rider(x,y,U*k,r.x/GEAR*Math.PI*2+r.lane,r.a.C,{gate:r.t<=r.react}); });
   // ours, at the bottom (before the gun, held by the start gate)
   const px=X(V.x), gate=S.phase==='set'||(S.phase==='wait'&&!S.t);
+  runTrail(px-U*.5,GY-6,1.5*U,V.v*.8,ME().j);
   rider(px+(S.dip>0?9*Math.sin(Math.PI*Math.min(1,S.dipT/.5)):0),GY-6,U,S.crank||0,ME(),{dip:S.dip>0?S.dipT:null,gate});
   const ty=GY-6-1.75*U; ctx.fillStyle='#ffd23a'; ctx.strokeStyle=INK; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(px-5,ty-7); ctx.lineTo(px+5,ty-7); ctx.lineTo(px,ty); ctx.closePath(); ctx.fill(); ctx.stroke();
   // which lap

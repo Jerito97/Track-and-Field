@@ -8,12 +8,13 @@ import {G,ME,S} from '../state.js';
 import {sprintPose} from '../stick.js';
 import {STYLE} from '../storage.js';
 import {SCENE} from '../assets.js';
-import {drawBackdrop,drawBoards,drawBottomAds,drawPauseBtn,drawStands,GRASS,GRASS_L,hurdle,LINE,setTheme,shadow,TARTAN,TARTAN_D} from './scenery.js';
+import {drawBackdrop,drawBoards,drawBottomAds,drawPauseBtn,drawStands,GRASS,GRASS_L,hurdle,LINE,cinderOn,groundLight,turfOn,setTheme,shadow,TARTAN,TARTAN_D} from './scenery.js';
+import {footDust,runTrail,streaks} from './fx.js';
 import {txt} from './text.js';
 import {BACK,CH_OK,CH_W,changes,MATE} from '../game/relay.js';
 import {D,DIRS,laserAim,laserArrow,scope} from '../game/laser.js';
 
-const LANES=6;
+const LANES=6, DUST='255,226,208';
 // every runner is YO_H logical px tall (YO_K: scale for the optional sprites, 144 px tall standing)
 const YO_H=72, YO_K=YO_H/144, RIV_K=YO_H/(2.09*SPRINT_PPM); // 2.09: drawChar height in units of s
 // drawn animations (100 m): the run cycle figure is RUN_H px tall, one full cycle (two steps) every STRIDE metres
@@ -43,20 +44,25 @@ export function drawSprint(V){
   if(!drawBackdrop(V.cam*s*.45,0,154)){ drawStands(V.cam,20,140,S.phase==='run'?1:.3,S.clock); drawBoards(V.cam,140,14,s); }
   ctx.fillStyle=GRASS; ctx.fillRect(0,154,LW,TT-154);
   for(let i=Math.floor(V.cam/6)-1;i<V.cam/6+LW/(6*s)+2;i+=2){ ctx.fillStyle=GRASS_L; ctx.fillRect(X(i*6),154,6*s,TT-154); }
+  turfOn(0,LW,154,TT-154,V.cam,s);
   const sbx=X(-2); if(sbx>-80&&sbx<LW+20){ ctx.fillStyle='#3a2a12'; ctx.fillRect(sbx,151,54,22); ctx.fillStyle='#ffcb3a'; ctx.fillRect(sbx+3,154,48,16); txt(ev.tag,sbx+27,162.5,INK,11,{stroke:null}); }
   ctx.fillStyle=TARTAN; ctx.fillRect(0,TT,LW,TB-TT);
   ctx.fillStyle=TARTAN_D; for(let l=0;l<LANES;l++) ctx.fillRect(0,TT+lh*l+lh*.55,LW,lh*.45);
+  cinderOn(0,LW,TT,TB-TT,V.cam,s); groundLight(154,TB);
   ctx.fillStyle=LINE; for(let l=0;l<=LANES;l++) ctx.fillRect(0,Math.round(TT+lh*l)-1,LW,2);
   ctx.fillStyle=TARTAN; ctx.fillRect(0,TB+1,LW,301-TB);
   const sx=X(0); if(sx>-60&&sx<LW+60){ ctx.fillStyle='#fff'; ctx.fillRect(sx-1.5,TT,3,TB-TT);
     for(let l=0;l<LANES;l++){ const y=TT+lh*(l+.5); ctx.fillStyle='#ffcf1f'; ctx.strokeStyle=INK; ctx.lineWidth=1; ctx.fillRect(X(-1.1),y-3,10,7); ctx.strokeRect(X(-1.1),y-3,10,7); txt(String(l+1),X(1.1),y+1,'#fff',lh*.7,{stroke:null}); } }
   for(let m=10;m<ev.dist;m+=10){ const x=X(m); if(x>-30&&x<LW+30){ ctx.fillStyle='rgba(255,255,255,.75)'; ctx.fillRect(x-1,TT,2,5); txt(String(m),x,TT+10,'rgba(255,255,255,.85)',10,{stroke:null}); } }
   const fx=X(ev.dist); if(fx>-20&&fx<LW+20){ ctx.fillStyle='#fff'; ctx.fillRect(fx-2,TT,4,TB-TT); for(let y=TT,j=0;y<TB;y+=5,j++){ ctx.fillStyle=j%2?INK:'#fff'; ctx.fillRect(fx+2,y,5,5); } txt('META',fx,TT-8,'#fff',12); }
+  streaks(V.x,V.v,s,TT+4,TB-6);
   for(let l=0;l<LANES;l++){
     const feet=TT+lh*(l+.85);
     if(ev.hurdles){ const ref=l===S.plLane?S:S.rivals.find(r=>r.lane===l); HURDLES.forEach((h,i)=>{ const x=X(h); if(x>-40&&x<LW+40) hurdle(x,feet,s*.85,ref&&ref.knocked&&ref.knocked.has(i)); }); }
     if(l===S.plLane&&ev.relay) relayLane(ev,X,TT+lh*l,lh,feet,s);
     if(l===S.plLane){ const px=X(V.x); shadow(px,feet,V.y/RIV_K,s*RIV_K);
+      if(!(S.air>0)) footDust(X,V.x,S.legP,V.v,feet,YO_H*s/SPRINT_PPM,DUST);
+      runTrail(px,feet-V.y*s,YO_H*s/SPRINT_PPM,V.v,ME().j);
       let drawn=false;
       if(ME().sprite){ let k;
         if(S.phase==='set'||(S.phase==='wait'&&!S.t)) k=S.setStage>=1?'set':'crouch';
@@ -69,17 +75,18 @@ export function drawSprint(V){
       let fig=null;
       if(!drawn) fig=drawAthlete(ctx,s*RIV_K,px,feet,V.y/RIV_K,STYLE.stick?sprintPose({blocks:S.phase==='set'||(S.phase==='wait'&&!S.t),setStage:S.setStage,airU:S.air>0?1-S.air/S.airT:null,dipT:S.dip>0?S.dipT:null,tripT:S.stumble>0?S.stumble:0,cheer:S.finished&&V.v<=.3&&!(S.dip>0),running:V.v>.3,legP:S.legP,v:V.v,clock:S.clock,lane:0}):V.pose||POSE.stand,ME(),V.v>5);
       if(ev.relay&&!S.finished) baton(fig&&fig.hand?fig.hand:[px+10,feet-YO_H*.4]);
-      ctx.fillStyle='#ffd23a'; ctx.strokeStyle=INK; ctx.lineWidth=1.5; const ty=feet-V.y*s-YO_H-4; ctx.beginPath(); ctx.moveTo(px-5,ty-7); ctx.lineTo(px+5,ty-7); ctx.lineTo(px,ty); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      ctx.fillStyle='#ffd23a'; ctx.strokeStyle=INK; ctx.lineWidth=1.5; const ty=feet-V.y*s-YO_H*s/SPRINT_PPM-6; ctx.beginPath(); ctx.moveTo(px-5,ty-7); ctx.lineTo(px+5,ty-7); ctx.lineTo(px,ty); ctx.closePath(); ctx.fill(); ctx.stroke(); }
     else { const r=S.rivals.find(r=>r.lane===l); if(!r||r.vmax==null) continue;
       if(ev.relay&&r.chq) rivalMates(ev,r,X,feet,s,l);
       const x=X(r.x); if(x<-60||x>LW+60) continue; shadow(x,feet,r.y/RIV_K,s*RIV_K);
+      if(!(r.air>0)) footDust(X,r.x,r.legP,r.v,feet,YO_H*s/SPRINT_PPM,DUST);
       let J; if(r.t<=r.react) J=S.setStage>=1?POSE.set:POSE.crouch; else if(r.air>0) J=POSE.hurdle; else if(r.tripT>0) J=POSE.stumble; else if(r.final!=null&&r.v<.5) J=POSE.cheer; else J=r.v>.2?runPose(r.legP,Math.min(1,r.v/4)):POSE.stand;
       const f=animFrame(r.a.C,ev,{blocks:r.t<=r.react,setStage:S.setStage,running:r.t>r.react&&!(r.air>0)&&!(r.tripT>0)&&!(r.final!=null&&r.v<.5)&&r.v>.2,cheer:r.final!=null&&r.v<.5,tripT:r.tripT,airU:r.air>0?1-r.air/r.airT:null,standing:!(r.air>0),x:r.x,lane:l});
       if(f) drawAnim(ctx,r.a.C,f[0],f[1],x,feet-r.y*s,animScale(r.a.C,RUN_H));
       else drawAthlete(ctx,s*RIV_K,x,feet,r.y/RIV_K,STYLE.stick?sprintPose({blocks:r.t<=r.react,setStage:S.setStage,airU:r.air>0?1-r.air/r.airT:null,tripT:r.tripT,cheer:r.final!=null&&r.v<.5,running:r.v>.2,legP:r.legP,v:r.v,clock:S.clock,lane:l}):J,r.a.C,r.v>5); }
   }
   if(ev.laser) ev.ranges.forEach(m=>rangeLine(X(m),TT,TB));
-  drawBottomAds(); drawStarter(X(5.5));
+  drawBottomAds(V.cam,s); drawStarter(X(5.5));
   if(ev.laser&&S.shot) drawScope();
   drawPauseBtn();
 }

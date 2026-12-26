@@ -14,7 +14,8 @@ import {rec,STYLE,worldRec} from '../storage.js';
 import {cachedTop,loadTop} from '../ui/board.js';
 import {clamp,hash} from '../utils.js';
 import {drawStar,target} from './hud.js';
-import {drawBackdrop,drawBoards,drawPauseBtn,drawStands,setTheme,flag,GRASS,GRASS_L,javelin,LINE,shadow,TARTAN,TARTAN_D,upright} from './scenery.js';
+import {drawBackdrop,drawBoards,drawPauseBtn,drawStands,setTheme,cinderOn,groundLight,turfOn,flag,GRASS,GRASS_L,javelin,LINE,shadow,TARTAN,TARTAN_D,upright} from './scenery.js';
+import {footDust,runTrail,streaks,wake} from './fx.js';
 import {txt} from './text.js';
 
 export function drawField(V){
@@ -32,9 +33,11 @@ export function drawField(V){
   const apTop=stBot+14;
   ctx.fillStyle=GRASS; ctx.fillRect(0,apTop,LW,LH-apTop);
   ctx.fillStyle=GRASS_L; for(let m=Math.floor(V.cam/12)*12;X(m)<LW;m+=12) ctx.fillRect(X(m),apTop,6*s,LH-apTop);
+  turfOn(0,LW,apTop,136,V.cam,s);
   // the runway (red, like the track) up to the line; the javelin field beyond it is grass
   const rw=ev.kind==='ham'||ev.kind==='sp'||ev.kind==='dis'?0:ev.kind==='jav'?Math.max(0,Math.min(LW,X(ev.line))):LW;
-  ctx.fillStyle=TARTAN; ctx.fillRect(0,GY-26,rw,44); ctx.fillStyle=TARTAN_D; ctx.fillRect(0,GY-4,rw,22);
+  ctx.fillStyle=TARTAN; ctx.fillRect(0,GY-26,rw,44); ctx.fillStyle=TARTAN_D; ctx.fillRect(0,GY-4,rw,22); cinderOn(0,rw,GY-26,44,V.cam,s);
+  groundLight(apTop,GY+56);
   if(ev.kind==='ham'||ev.kind==='sp'||ev.kind==='dis') hamField(V,X,GY,apTop,ev.kind!=='sp');
   else if(ev.kind==='jav'){
     const lx=X(ev.line);
@@ -90,6 +93,9 @@ export function drawField(V){
   const hb=ev.kind==='ham'?hamDraw(V,X,GY):null;
   if(hb&&hb.far) hb.draw();
   shadow(px,GY+2,Math.max(0,V.y-(ev.kind==='pv'&&V.x>ev.line?.85:0)),s);
+  // running up: dust at each step and the speed behind
+  const run=!V.act&&['lj','tj','hj','pv','jav'].includes(ev.kind);
+  if(run){ streaks(V.x,V.v||0,s,GY-24,GY+14); footDust(X,V.x,runDust(V),V.v||0,GY+2,2.3*s,'255,226,208'); runTrail(px,GY,2.2*s,V.v||0,ME().j); }
   const fig=drawMe(V,X,GY,s,px);
   if(hb&&!hb.far) hb.draw();
   if(hb&&hb.arc) hb.arc();
@@ -108,7 +114,7 @@ export function drawField(V){
     else { const a=V.jv.a, h=JAV_L*s/2;
       if(V.jv.stuck){ const b=JAV_BURY*s, tx=X(V.jv.x)+Math.cos(a)*b, ty=GY-Math.sin(a)*b;
         ctx.save(); ctx.beginPath(); ctx.rect(0,0,ctx.canvas.width,GY); ctx.clip(); javelin(tx-Math.cos(a)*h,ty+Math.sin(a)*h,a,JAV_L*s); ctx.restore(); }
-      else javelin(X(V.jv.x)-Math.cos(a)*h,GY-V.jv.y*s+Math.sin(a)*h,a,JAV_L*s); }
+      else { wake(flown(V,X,GY,h*1.8),4); javelin(X(V.jv.x)-Math.cos(a)*h,GY-V.jv.y*s+Math.sin(a)*h,a,JAV_L*s); } }
   }
   if(V.landX!=null&&ev.kind!=='pv') flag(X(V.landX),GY+4,'#e8262d','');
   if(ev.kind==='jav') javInset(V);
@@ -116,6 +122,15 @@ export function drawField(V){
   S.fx.forEach(f=>{ if(f.k!=='sand') return; const t=f.t, x=X(f.wx+f.vx*t), y=GY-(f.wy+f.vy*t-4.9*t*t)*s; ctx.fillStyle=f.dust?'rgba(235,215,200,.8)':'#e9d9a8'; ctx.beginPath(); ctx.arc(x,y,f.dust?1.8:2.2,0,Math.PI*2); ctx.fill(); });
   drawPauseBtn();
 }
+// where the thing thrown has just been (screen points, the newest first), from the frames kept for the replay; from
+// skip px behind it (the javelin's own length)
+function flown(V,X,GY,skip=0){
+  const all=V.replay?S.replay.frames:S.snaps, end=V.replay?Math.min(S.replay.i,all.length-1):all.length-1, out=[], x0=X(V.jv.x), y0=GY-V.jv.y*V.ppm;
+  for(let i=end;i>=0&&i>end-30;i-=3){ const j=all[i].jv; if(!j||j.held||j.stuck) break; const p=[X(j.x),GY-j.y*V.ppm]; if(Math.hypot(p[0]-x0,p[1]-y0)>=skip) out.push(p); }
+  return out;
+}
+// the stride's phase along the run-up (as in stick.js)
+const runDust=V=>(V.x||0)*2.4;
 // the athlete at px (V.x on the ground line GY, s px per m): drawn animations for the long and triple jump, the pole
 // vault and the javelin (stand, run cycle, take-off, flight, landing...), the rig pieces otherwise
 function drawMe(V,X,GY,s,px){
@@ -140,6 +155,8 @@ function drawMe(V,X,GY,s,px){
   if(turn) ctx.restore();
   return fig;
 }
+// whether that window is there now (the tutorial's text makes room for it)
+export function insetOpen(V){ const ev=V.ev; return ev.kind==='jav'?!!V.jv&&!V.jv.held:(ev.kind==='lj'||ev.kind==='tj')&&V.print!=null&&(ev.line-V.cam)*V.ppm<30; }
 // a small camera window up on the right, over the stands (what happens down on the field stays in sight); on a
 // narrow screen smaller, right under the top bar (the mark comes down a little to make room, render/hud.js). open: the window and its ground line; close: its border (red for a foul), what it
 // says at the bottom
@@ -284,7 +301,7 @@ function hamDraw(V,X,GY){
   const cable=(h,b)=>{ ctx.strokeStyle='#cfd5de'; ctx.lineWidth=1.6; ctx.beginPath(); ctx.moveTo(...h); ctx.lineTo(...b); ctx.stroke();
     ctx.fillStyle=INK; ctx.fillRect(h[0]-2.5,h[1]-2.5,5,5); };
   // flying / landed: just the ball (and its marks in the grass)
-  if(V.jv&&V.jv.ham) return {far:false,draw:()=>{ const [x,y]=P(V.jv.x,V.jv.y); if(V.jv.stuck){ ctx.fillStyle='rgba(90,60,30,.45)'; ctx.beginPath(); ctx.ellipse(x,GY+3,9,3,0,0,Math.PI*2); ctx.fill(); } ball(x,y); }};
+  if(V.jv&&V.jv.ham) return {far:false,draw:()=>{ const [x,y]=P(V.jv.x,V.jv.y); if(!V.jv.stuck) wake(flown(V,X,GY),6); if(V.jv.stuck){ ctx.fillStyle='rgba(90,60,30,.45)'; ctx.beginPath(); ctx.ellipse(x,GY+3,9,3,0,0,Math.PI*2); ctx.fill(); } ball(x,y); }};
   if(!a||a.k!=='ham'){ const b=[V.x-.95,.13]; return {far:true,draw:()=>{ cable(P(...hamHands(V.x,b)),P(...b)); ball(...P(...b)); }}; }
   const b=hamBall(V.x,a.phi), h=hamHands(V.x,b);
   return {far:b[2]>0,draw:()=>{ cable(P(...h),P(b[0],b[1])); ball(...P(b[0],b[1])); },arc:()=>{
@@ -324,7 +341,7 @@ function spDraw(V,X,GY,fig){
   const s=V.ppm, R=Math.max(4,.11*s);
   const ball=(x,y)=>{ ctx.fillStyle='#3a3f4a'; ctx.strokeStyle=INK; ctx.lineWidth=1.5; ctx.beginPath(); ctx.arc(x,y,R,0,Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.fillStyle='rgba(255,255,255,.45)'; ctx.beginPath(); ctx.arc(x-R*.35,y-R*.35,R*.3,0,Math.PI*2); ctx.fill(); };
-  if(V.jv&&V.jv.ham){ const x=X(V.jv.x), y=GY-V.jv.y*s; if(V.jv.stuck){ ctx.fillStyle='rgba(90,60,30,.5)'; ctx.beginPath(); ctx.ellipse(x,GY+3,10,3.5,0,0,Math.PI*2); ctx.fill(); } ball(x,y); }
+  if(V.jv&&V.jv.ham){ const x=X(V.jv.x), y=GY-V.jv.y*s; if(!V.jv.stuck) wake(flown(V,X,GY),6); if(V.jv.stuck){ ctx.fillStyle='rgba(90,60,30,.5)'; ctx.beginPath(); ctx.ellipse(x,GY+3,10,3.5,0,0,Math.PI*2); ctx.fill(); } ball(x,y); }
   else if(fig&&fig.hand) ball(fig.hand[0]+2,fig.hand[1]-2);
   // the angle gauge: the needle rising (spang), then fixed where it was caught (sp), a moment after letting go too
   const m=V.meter; if(V.replay||!m||(m.k!=='sp'&&m.k!=='spang')||V.jv&&V.jv.t>.3) return;
@@ -355,7 +372,7 @@ function disDraw(V,X,GY,fig){
     ctx.beginPath(); ctx.ellipse(0,0,R,R*.42,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.fillStyle='#e9e2d0'; ctx.beginPath(); ctx.ellipse(0,0,R*.38,R*.16,0,0,Math.PI*2); ctx.fill(); ctx.restore(); };
   const j=V.jv;
-  if(j&&j.disc){ const x=X(j.x), y=GY-j.y*s;
+  if(j&&j.disc){ const x=X(j.x), y=GY-j.y*s; if(!j.stuck) wake(flown(V,X,GY),7);
     if(j.stuck){ ctx.fillStyle='rgba(90,60,30,.45)'; ctx.beginPath(); ctx.ellipse(x,GY+3,R*1.2,R*.35,0,0,Math.PI*2); ctx.fill(); disc(x,GY+1,0); }
     else disc(x,y,-.25+.12*Math.sin(j.spin||0)); }
   else if(fig&&fig.hand) disc(fig.hand[0]+3,fig.hand[1]-1,-.2);

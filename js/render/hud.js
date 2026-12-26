@@ -1,10 +1,11 @@
 // HUD: header bar, cue buttons, popups, meters
 import {secs} from '../utils.js';
-import {ctx,LH,LW,PORTRAIT} from '../canvas.js';
+import {ctx,LW,PORTRAIT} from '../canvas.js';
 import {INK} from '../config.js';
 import {OVER,PAST,PERFECT,pedalP} from '../game/cycle.js';
 import {CUEPOS,NUMPOS} from '../game/core.js';
 import {ME,S} from '../state.js';
+import {insetOpen} from './field.js';
 import {txt} from './text.js';
 
 export function drawHud(V){
@@ -16,13 +17,13 @@ export function drawHud(V){
   else txt(`RONDA ${S.round}/3`,LW-8,11,'#fff',14,{align:'right',stroke:null});
   if(S.ev.cycle) drawPedalLast();
   if(!V.replay&&S.cue) drawCue(S.cue);
-  if(S.demo&&!V.replay) drawDemo();
+  if(S.demo&&!V.replay) drawDemo(V);
   if(S.phase==='ready'&&!V.replay){ if(!PORTRAIT) cueCircle(LW/2,150,'#ff4d2e',''); txt('TOCÁ PARA EMPEZAR',LW/2,PORTRAIT?150:196,'#fff',PORTRAIT?20:16); }
   // a tap's ring and a wrong tap's cross where the button is (phone upright: on the big buttons, render/frame.js)
   if(!PORTRAIT) S.fx.forEach(f=>{ if(f.k==='ring'){ const k=f.t/.45; ctx.strokeStyle=`rgba(255,255,255,${1-k})`; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(f.x,f.y,28+k*16,0,Math.PI*2); ctx.stroke(); }
     else if(f.k==='x'){ const k=f.t/.45; ctx.save(); ctx.globalAlpha=1-k; ctx.translate(f.x,f.y); ctx.strokeStyle=INK; ctx.lineWidth=9; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(-14,-14); ctx.lineTo(14,14); ctx.moveTo(14,-14); ctx.lineTo(-14,14); ctx.stroke(); ctx.strokeStyle='#e8262d'; ctx.lineWidth=5.5; ctx.stroke(); ctx.restore(); } });
   S.pops.forEach(p=>{ const k=Math.min(1,p.t/.15), sc=(.6+.4*k)*p.big, a=p.hold?1:Math.min(1,(p.dur-p.t)/.3);
-    ctx.save(); ctx.globalAlpha=Math.max(0,a); ctx.translate(LW/2,p.small?52:(ev.hurdles&&S.phase!=='wait'?205:PORTRAIT&&ev.type==='field'?112:94)); /* hurdles: big popups below the raised number buttons */ ctx.rotate(-.05); ctx.scale(sc,sc);
+    ctx.save(); ctx.globalAlpha=Math.max(0,a); ctx.translate(LW/2,p.small&&!(S.demo&&ev.hurdles&&!PORTRAIT)?(S.demo?(PORTRAIT?98:88):52):(ev.hurdles&&S.phase!=='wait'?205:PORTRAIT&&ev.type==='field'?112:94)); /* hurdles: big popups below the raised number buttons */ ctx.rotate(-.05); ctx.scale(sc,sc);
     txt(p.text,0,0,p.col,40,{lw:6}); if(p.sub) txt(p.sub,0,32,'#ffd23a',20,{lw:4}); ctx.restore(); });
   if(V.replay){ txt('REPETICIÓN',LW/2,36,'#fff',20); ctx.fillStyle=INK; ctx.beginPath(); ctx.arc(LW-22,282,13,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(LW-29,276); ctx.lineTo(LW-22,282); ctx.lineTo(LW-29,288); ctx.closePath(); ctx.moveTo(LW-22,276); ctx.lineTo(LW-15,282); ctx.lineTo(LW-22,288); ctx.closePath(); ctx.fill(); }
 }
@@ -94,20 +95,23 @@ export function drawCue(cue){
 export const finger=(x,y,k)=>{ ctx.save(); ctx.globalAlpha=k; ctx.fillStyle='rgba(255,255,255,.85)'; ctx.strokeStyle=INK; ctx.lineWidth=2.5;
     ctx.beginPath(); ctx.arc(x+10,y+12,13,0,Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.roundRect(x+4,y+14,13,34,6); ctx.fill(); ctx.stroke(); ctx.restore(); };
-// the tutorial: a finger on each tap (and on both buttons while holding), what to do now at the bottom, how to leave
-function drawDemo(){
+// the tutorial: a finger on each tap (and on both buttons while holding), how to leave, and what to do now under it, over
+// the stands: the athlete, at the bottom, stays in sight
+function drawDemo(V){
   // (phone upright: on the big buttons below instead, render/frame.js)
   if(!PORTRAIT){ S.fingers.forEach(f=>finger(f.x,f.y,1-f.t/.35));
     if(S.held2) [CUEPOS.L(),CUEPOS.R()].forEach(([x,y])=>finger(x,y,1)); }
   txt('CÓMO SE JUEGA · TOCÁ LA PANTALLA PARA SALIR',LW/2,32,'#ffd23a',12,{lw:3});
   const t=S.demoCaption; if(!t) return;
   // as big as fits in the width; too long for that (a narrow screen), in two lines
-  const fit=(l,min)=>{ let size=18; ctx.font=`${size}px Bangers, Impact, sans-serif`; while(size>min&&l.some(x=>ctx.measureText(x).width>LW-44)){ size--; ctx.font=`${size}px Bangers, Impact, sans-serif`; } return size; };
+  // (with the small camera window open, up on the right, in what's left beside it; phone upright, under it)
+  const inset=insetOpen(V), wide=!PORTRAIT, W=inset&&wide?LW-182:LW, cx=W/2;
+  const fit=(l,min)=>{ let size=18; ctx.font=`${size}px Bangers, Impact, sans-serif`; while(size>min&&l.some(x=>ctx.measureText(x).width>W-44)){ size--; ctx.font=`${size}px Bangers, Impact, sans-serif`; } return size; };
   let lines=[t], size=fit(lines,12);
-  if(lines.some(x=>ctx.measureText(x).width>LW-44)){ const w=t.split(' '), cut=w.reduce((b,_,i)=>Math.abs(w.slice(0,i).join(' ').length-t.length/2)<Math.abs(w.slice(0,b).join(' ').length-t.length/2)?i:b,1);
+  if(lines.some(x=>ctx.measureText(x).width>W-44)){ const w=t.split(' '), cut=w.reduce((b,_,i)=>Math.abs(w.slice(0,i).join(' ').length-t.length/2)<Math.abs(w.slice(0,b).join(' ').length-t.length/2)?i:b,1);
     lines=[w.slice(0,cut).join(' '),w.slice(cut).join(' ')]; size=fit(lines,10); }
-  const w=Math.min(LW-12,Math.max(...lines.map(x=>ctx.measureText(x).width))+30), hh=16+lines.length*size*.62, y=LH-40-hh/2;
-  ctx.fillStyle='rgba(14,26,52,.88)'; ctx.beginPath(); ctx.roundRect((LW-w)/2,y-hh/2,w,hh,10); ctx.fill();
+  const w=Math.min(W-12,Math.max(...lines.map(x=>ctx.measureText(x).width))+30), hh=16+lines.length*size*.62, y=(inset&&!wide?90:42)+hh/2;
+  ctx.fillStyle='rgba(14,26,52,.88)'; ctx.beginPath(); ctx.roundRect(cx-w/2,y-hh/2,w,hh,10); ctx.fill();
   ctx.strokeStyle='#ffd23a'; ctx.lineWidth=2; ctx.stroke();
-  lines.forEach((x,i)=>txt(x,LW/2,y+(i-(lines.length-1)/2)*size*1.05,'#fff',size,{lw:3}));
+  lines.forEach((x,i)=>txt(x,cx,y+(i-(lines.length-1)/2)*size*1.05,'#fff',size,{lw:3}));
 }
